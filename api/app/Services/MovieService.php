@@ -12,56 +12,44 @@ class MovieService {
 
     public function searchMovie(string $searchTerm): ?array {
         try {
-            $response = Http::timeout(10)->get('https://www.omdbapi.com/', [
-                'apikey' => env('OMDB_API_KEY'),
-                't' => $searchTerm,
-            ]);
-
-            $response->throw();
-            $omdbData = $response->json();
-
-            if (($omdbData['Response'] ?? 'False') !== 'True') {
+            $tmdbResponse = Http::timeout(10)->get('https://api.themoviedb.org/3/search/movie', ['api_key' => env('TMDB_API_KEY'), 'query' => $searchTerm, 'language' => 'en-US',]);
+            $tmdbResponse->throw();
+            $tmdbData = $tmdbResponse->json();
+            $tmdbMovie = $tmdbData['results'][0] ?? null;
+            if (!$tmdbMovie) {
                 return ['title' => $searchTerm];
             }
-
-            $rottenTomatoes = collect($omdbData['Ratings'] ?? [])
-                ->firstWhere('Source', 'Rotten Tomatoes')['Value'] ?? null;
-
-            $movieData = [
-                'title' => $omdbData['Title'] ?? $searchTerm,
-                'description' => $omdbData['Plot'] ?? null,
-                'tomato' => $rottenTomatoes,
-                'imdb' => $omdbData['imdbRating'] ?? null,
-                'image' => ($omdbData['Poster'] ?? 'N/A') !== 'N/A' ? $omdbData['Poster'] : null,
-                'trailer' => null,
-                'rating' => $omdbData['Rated'] ?? null,
-                'year' => $omdbData['Year'] ?? null,
-                'genre' => $omdbData['Genre'] ?? null,
-                'runtime' => $omdbData['Runtime'] ?? null,
-                'services' => null,
-                'releaseDate' => $omdbData['Released'] ?? null,
-            ];
+            $tmdbId = $tmdbMovie['id'] ?? null;
+            $imdbId = null;
+            $omdbData = null;
+            if ($tmdbId) {
+                $detailsResponse = Http::timeout(10)->get("https://api.themoviedb.org/3/movie/{$tmdbId}", ['api_key' => env('TMDB_API_KEY'), 'language' => 'en-US', 'append_to_response' => 'external_ids',]);
+                if ($detailsResponse->successful()) {
+                    $detailsData = $detailsResponse->json();
+                    $imdbId = $detailsData['external_ids']['imdb_id'] ?? null;
+                }
+            }
+            if ($imdbId) {
+                $omdbResponse = Http::timeout(10)->get('https://www.omdbapi.com/', ['apikey' => env('OMDB_API_KEY'), 'i' => $imdbId,]);
+                if ($omdbResponse->successful()) {
+                    $data = $omdbResponse->json();
+                    if (($data['Response'] ?? 'False') === 'True') {
+                        $omdbData = $data;
+                    }
+                }
+            }
+            $rottenTomatoes = null;
+            if ($omdbData) {
+                $rottenTomatoes = collect($omdbData['Ratings'] ?? [])->firstWhere('Source', 'Rotten Tomatoes')['Value'] ?? null;
+            }
+            $movieData = ['title' => $omdbData['Title'] ?? $tmdbMovie['title'] ?? $searchTerm, 'description' => $omdbData['Plot'] ?? $tmdbMovie['overview'] ?? null, 'tomato' => $rottenTomatoes, 'imdb' => $omdbData['imdbRating'] ?? null, 'image' => ($omdbData['Poster'] ?? 'N/A') !== 'N/A' ? $omdbData['Poster'] : (!empty($tmdbMovie['poster_path']) ? 'https://image.tmdb.org/t/p/w500' . $tmdbMovie['poster_path'] : null), 'trailer' => null, 'rating' => $omdbData['Rated'] ?? null, 'year' => $omdbData['Year'] ?? (!empty($tmdbMovie['release_date']) ? substr($tmdbMovie['release_date'], 0, 4) : null), 'genre' => $omdbData['Genre'] ?? null, 'runtime' => $omdbData['Runtime'] ?? null, 'services' => null, 'releaseDate' => $omdbData['Released'] ?? $tmdbMovie['release_date'] ?? null, 'tmdbId' => $tmdbId, 'imdbId' => $imdbId,];
+            $titleCount = AmcData::select('*')->where('title', 'LIKE', "%{$searchTerm}%")->orWhere('title', 'LIKE', "%{$movieData['title']}%")->count();
+            $movieData['amc'] = $titleCount >= 1;
+            return $movieData;
         } catch (Exception $e) {
-            Log::error('Error fetching movie from OMDb: ' . $e->getMessage());
+            Log::error('Error fetching movie: ' . $e->getMessage());
             return ['title' => $searchTerm];
         }
-
-        if (!$movieData || !isset($movieData['title'])) {
-            $movieData['title'] = $searchTerm;
-        }
-
-        // Check if movie is playing at AMC
-        $titleCount = 0;
-        if ($movieData) {
-            $titleCount = AmcData::select('*')
-                ->where('title', 'LIKE', "%$searchTerm%")
-                ->orWhere('title', 'LIKE', "%" . $movieData['title'] . "%")
-                ->count();
-        }
-
-        $movieData['amc'] = $titleCount >= 1;
-
-        return $movieData;
     }
 
     public function getRefreshedMovieData(Movie $movie): Movie {
