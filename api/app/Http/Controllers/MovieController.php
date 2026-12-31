@@ -7,6 +7,8 @@ use App\Models\AmcData;
 use App\Services\MovieService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 
 class MovieController extends Controller {
     const LIST_WATCH = "watch";
