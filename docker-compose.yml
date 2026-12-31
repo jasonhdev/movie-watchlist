@@ -1,21 +1,4 @@
 services:
-  database:
-    image: mysql:8.0
-    environment:
-      MYSQL_DATABASE: watchlist
-      MYSQL_USER: watchlist
-      MYSQL_PASSWORD: watchlist
-      MYSQL_ROOT_PASSWORD: root
-    ports:
-      - "3306:3306"
-    volumes:
-      - mysql_data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -proot"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
   api:
     build:
       context: ./api
@@ -41,9 +24,6 @@ services:
       - api_vendor:/var/www/html/vendor
     ports:
       - "8080:8000"
-    depends_on:
-      database:
-        condition: service_healthy
     command: sh -c "php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=8000"
 
   client:
