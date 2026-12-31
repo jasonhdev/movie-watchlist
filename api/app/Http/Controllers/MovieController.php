@@ -206,4 +206,21 @@ class MovieController extends Controller {
             $movie->save();
         }
     }
+
+    public function healthCheck(): JsonResponse {
+        try {
+            DB::connection()->select('SELECT 1');
+
+            return response()->json([
+                'status' => 'ok',
+                'database' => 'connected',
+            ], 200);
+
+        } catch (\Throwable $e) {
+            return response()->json([
+                'status' => 'error',
+                'database' => 'disconnected',
+            ], 503);
+        }
+    }
 }
